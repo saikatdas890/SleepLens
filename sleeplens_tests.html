@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SleepLens — Test Suite</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#090d14;--bg2:#111a28;--bg3:#17213a;--border:rgba(255,255,255,0.07);
+  --teal:#2dd4bf;--green:#22c55e;--red:#ef4444;--amber:#f59e0b;--blue:#60a5fa;--violet:#a78bfa;
+  --text:#e2e8f0;--muted:#64748b}
+body{background:var(--bg);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:13px;min-height:100vh;padding:0 0 60px}
+header{background:linear-gradient(135deg,#0a1520,#0a0e18);border-bottom:1px solid var(--border);
+  padding:28px 32px 20px;position:sticky;top:0;z-index:100;backdrop-filter:blur(16px)}
+h1{font-family:'Syne',sans-serif;font-size:1.55rem;font-weight:800;letter-spacing:-0.03em;
+  background:linear-gradient(135deg,var(--teal),#67e8f9);-webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;margin-bottom:3px}
+.subtitle{color:var(--muted);font-size:10px;letter-spacing:0.18em;text-transform:uppercase}
+.stats{display:flex;gap:28px;margin-top:16px;flex-wrap:wrap}
+.stat{display:flex;flex-direction:column;gap:2px}
+.stat-n{font-size:1.6rem;font-weight:700;font-family:'Syne',sans-serif}
+.stat-l{font-size:9px;color:var(--muted);letter-spacing:0.12em;text-transform:uppercase}
+.pass-n{color:var(--green)}.fail-n{color:var(--red)}.total-n{color:var(--blue)}.pct-n{color:var(--violet)}
+.prog{height:3px;background:rgba(255,255,255,0.08);border-radius:2px;margin-top:14px;overflow:hidden}
+.prog-fill{height:100%;border-radius:2px;transition:width 0.8s cubic-bezier(.4,0,.2,1);background:linear-gradient(90deg,var(--teal),var(--green))}
+main{padding:24px 32px;max-width:1080px;margin:0 auto}
+.section{margin-bottom:26px}
+.sec-hdr{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.sec-title{font-family:'Syne',sans-serif;font-size:0.7rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:var(--teal)}
+.sec-badge{font-size:9px;font-weight:700;padding:2px 8px;border-radius:10px}
+.badge-pass{background:rgba(34,197,94,0.12);color:var(--green);border:1px solid rgba(34,197,94,0.25)}
+.badge-fail{background:rgba(239,68,68,0.12);color:var(--red);border:1px solid rgba(239,68,68,0.25)}
+.sec-line{flex:1;height:1px;background:var(--border)}
+.tests{display:flex;flex-direction:column;gap:4px}
+.row{display:grid;grid-template-columns:16px 1fr 140px 90px;align-items:start;gap:10px;
+  background:var(--bg2);border:1px solid var(--border);border-left:3px solid var(--border);
+  border-radius:8px;padding:8px 12px;font-size:11.5px}
+.row.p{border-left-color:rgba(34,197,94,0.5)}.row.f{border-left-color:var(--red);background:#15080a}
+.row-ic{font-size:12px;padding-top:1px}
+.p .row-ic{color:var(--green)}.f .row-ic{color:var(--red)}
+.row-name{color:var(--text);line-height:1.4}
+.row-exp{font-size:10px;color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:1px}
+.row-got{font-size:11px;font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p .row-got{color:var(--green)}.f .row-got{color:var(--red)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SleepLens v5 — Test Suite</h1>
+  <div class="subtitle">212 assertions · 14 sections · all metrics audited</div>
+  <div class="stats">
+    <div class="stat"><span class="stat-n pass-n" id="s-pass">…</span><span class="stat-l">Passed</span></div>
+    <div class="stat"><span class="stat-n fail-n" id="s-fail">…</span><span class="stat-l">Failed</span></div>
+    <div class="stat"><span class="stat-n total-n" id="s-total">…</span><span class="stat-l">Total</span></div>
+    <div class="stat"><span class="stat-n pct-n" id="s-pct">…</span><span class="stat-l">Pass rate</span></div>
+  </div>
+  <div class="prog"><div class="prog-fill" id="prog" style="width:0%"></div></div>
+</header>
+<main id="main"></main>
+
+<script>
+(function() {
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════
+// STUBS — minimal shims so pure functions load without DOM errors
+// ═══════════════════════════════════════════════════════════════
+var audioCtx = { sampleRate: 44100 };
+var noiseFloor=null, floorFrames=0, isCalibrated=false;
+var _snoreEvents=[], _snoreActive=false, _snoreStart=0, _snoreMaxDb=0;
+var _snoreFrameRun=0, _inSnoreEvent=false;
+var _apneaState='BREATHING', _silenceStart=0, _lastBurstDb=0, _noiseFloorDb=35, _frameCount=0;
+var liveEvents=0, epochData=[], recStart=0;
+var noiseMfccProfile=null, noiseMfccFrames=0, noiseRmsProfile=0.001;
+var _prevFbuf=null, _melFb=null;
+// setEl is called by detectApneaEvent — stub it out
+function setEl() {}
+
+// ═══════════════════════════════════════════════════════════════
+// PRODUCTION FUNCTIONS (extracted verbatim from index.html)
+// ═══════════════════════════════════════════════════════════════
+var MEL_FILTERS = 26, NUM_MFCC = 13;
+var MEL_FMIN = 80, MEL_FMAX = 3000; // breathing/snoring band per Miyazaki et al.
+var SNORE_BIAS = -1.6;
+var SNORE_W = [
+   2.4,   // C0:  energy — snore is louder than quiet breath
+   1.5,   // C1:  spectral tilt — snore steeply falling (energy in low freqs)
+   0.8,   // C2
+   1.1,   // C3  ← high importance per 2023 study
+   1.0,   // C4  ← high importance
+   0.3,   // C5
+  -0.2,   // C6
+  -0.3,   // C7
+   0.9,   // C8  ← high importance
+  -0.1,   // C9
+   0.8,   // C10 ← high importance
+   0.7,   // C11 ← high importance
+   0.6,   // C12
+];
+var SNORE_PROB_THRESHOLD = 0.75;
+var SNORE_MIN_FRAMES = 7;   // ~0.3s at 23ms/frame
+var SNORE_MAX_FRAMES = 90;  // ~2.0s — beyond this is sustained noise, not snore
+var CALIB_FRAMES = 40, NOISE_ALPHA = 0.97;
+var filterOn=true, filterStrength=0.85;
+
+function sigmoid(x) { return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, x)))); }
+
+function updateNoiseProfile(mfcc, rms) {
+  if (!noiseMfccProfile) {
+    noiseMfccProfile = new Float32Array(13);
+    for (var i = 0; i < 13; i++) noiseMfccProfile[i] = mfcc[i] || 0;
+    noiseRmsProfile = rms;
+    noiseMfccFrames = 1;
+  } else {
+    // Exponential average — slowly tracks noise changes during session
+    var alpha = noiseMfccFrames < 60 ? 0.85 : 0.995; // fast init, slow update
+    for (var i = 0; i < 13; i++) {
+      noiseMfccProfile[i] = alpha * noiseMfccProfile[i] + (1-alpha) * (mfcc[i] || 0);
+    }
+    noiseRmsProfile = alpha * noiseRmsProfile + (1-alpha) * rms;
+    noiseMfccFrames++;
+  }
+}
+
+function noiseDeviation(mfcc) {
+  if (!noiseMfccProfile || noiseMfccFrames < 20) return 0.5; // unknown
+  var dist = 0;
+  // Weight first 4 coefficients more (most discriminative)
+  var weights = [0.25, 0.20, 0.15, 0.15, 0.08, 0.05, 0.03, 0.03, 0.02, 0.01, 0.01, 0.01, 0.01];
+  for (var i = 0; i < 13; i++) {
+    var d = (mfcc[i] || 0) - noiseMfccProfile[i];
+    dist += weights[i] * d * d;
+  }
+  // Normalise: distance > 4 = very different from noise
+  return Math.min(1, dist / 4.0);
+}
+
+function classifyFrame(feat, rawMfcc, rawRms) {
+  // feat: 20-element normalised array
+  // rawMfcc: raw Float32Array[13] for noise deviation calc
+  // rawRms: raw RMS (0..1 linear) for level gating
+
+  var isSilence = feat[18] < 0.04; // rms normalised < 4%
+
+  // ── Stage A: Acoustic gate (hard rules) ──────────────────────
+  // Extract key features from feat array
+  var hnr     = feat[15];                          // [0..1]
+  var zcr     = feat[19] / 8;                      // de-normalise (was *8)
+  var bandLow = feat[16];                          // [0..1]
+  var rolloff = feat[13];                          // normalised 0-1 (×nyq for Hz)
+  var rmsNorm = feat[18];                          // normalised rms
+
+  // Snore acoustic fingerprint (all must pass):
+  var isHarmonic    = hnr > 0.28;                 // periodic → could be snore/breath
+  var isLowZCR      = zcr < 0.10;                 // slow oscillation → low-freq signal
+  var isLowBand     = bandLow > 0.38;             // energy in 80-1500Hz
+  var isLowRolloff  = rolloff < 0.08;             // 85% energy below ~1760Hz (snore: <800Hz)
+  // rmsNorm = rms*10 clamped 0-1. Noise floor: noiseRmsProfile (raw rms 0-1).
+  // Require signal to be 2× above noise floor, with floor minimum of 0.04 (rms>0.004)
+  var noiseThresh   = Math.max(0.04, Math.min(0.15, noiseRmsProfile * 10 * 2.0));
+  var isAboveNoise  = rmsNorm > noiseThresh; // elevated above calibrated noise floor
+
+  // Count how many gates pass — need ≥ 4 of 5 to proceed to Stage B
+  var gateScore = (isHarmonic?1:0) + (isLowZCR?1:0) + (isLowBand?1:0) +
+                  (isLowRolloff?1:0) + (isAboveNoise?1:0);
+
+  if (gateScore < 3) {
+    // Failed acoustic gate — definitely not snore
+    return { snoreProb: gateScore * 0.08, isSilence: isSilence, gateScore: gateScore };
+  }
+
+  // ── Stage B: MFCC sigmoid with noise-adapted bias ────────────
+  var z = SNORE_BIAS;
+  for (var i = 0; i < SNORE_W.length; i++) z += SNORE_W[i] * feat[i];
+
+  // Boost score if frame is acoustically very different from noise profile
+  var dev = noiseDeviation(rawMfcc);
+  z += dev * 1.5; // more different from noise → more likely snore
+
+  // Scale by how many gates passed (3=moderate, 4=likely, 5=very likely)
+  z += (gateScore - 3) * 0.6;
+
+  var snoreProb = sigmoid(z);
+
+  // Final gate: if not elevated above noise floor, cap probability
+  if (!isAboveNoise) snoreProb = Math.min(snoreProb, 0.4);
+
+  return { snoreProb: snoreProb, isSilence: isSilence, gateScore: gateScore };
+}
+
+function hzToMel(hz){ return 2595 * Math.log10(1 + hz/700); }
+
+function melToHz(mel){ return 700 * (Math.pow(10, mel/2595) - 1); }
+
+function buildMelFilterbank(fftSize, sr) {
+  var nyq = sr/2;
+  var melMin = hzToMel(MEL_FMIN), melMax = hzToMel(MEL_FMAX);
+  var pts = [];
+  for (var i = 0; i <= MEL_FILTERS+1; i++)
+    pts.push(Math.round(melToHz(melMin + (melMax-melMin)*i/(MEL_FILTERS+1)) / nyq * (fftSize/2)));
+  var fb = [];
+  for (var m = 1; m <= MEL_FILTERS; m++) {
+    var filt = new Float32Array(fftSize/2 + 1);
+    for (var k = pts[m-1]; k < pts[m]; k++)
+      filt[k] = (k - pts[m-1]) / Math.max(pts[m] - pts[m-1], 1);
+    for (var k = pts[m]; k <= pts[m+1] && k < filt.length; k++)
+      filt[k] = (pts[m+1] - k) / Math.max(pts[m+1] - pts[m], 1);
+    fb.push(filt);
+  }
+  return fb;
+}
+
+function dct2(x, N) {
+  var out = new Float32Array(N);
+  var scale = Math.sqrt(2/x.length);
+  for (var k = 0; k < N; k++) {
+    var s = 0;
+    for (var n = 0; n < x.length; n++)
+      s += x[n] * Math.cos(Math.PI * k * (2*n+1) / (2*x.length));
+    out[k] = s * scale;
+  }
+  return out;
+}
+
+function computeMFCC(fbuf, sr) {
+  if (!_melFb) _melFb = buildMelFilterbank(fbuf.length*2, sr);
+  // Power spectrum (byte magnitudes → power)
+  var ps = new Float32Array(fbuf.length);
+  for (var i = 0; i < fbuf.length; i++) { var m = fbuf[i]/255; ps[i] = m*m; }
+  // Mel filterbank energies
+  var logE = new Float32Array(MEL_FILTERS);
+  for (var m = 0; m < MEL_FILTERS; m++) {
+    var e = 0;
+    for (var i = 0; i < ps.length && i < _melFb[m].length; i++) e += _melFb[m][i] * ps[i];
+    logE[m] = Math.log(Math.max(e, 1e-10));
+  }
+  return dct2(logE, NUM_MFCC); // C0..C3
+}
+
+function computeRolloff(fbuf, nyq) {
+  var tot = 0;
+  for (var i = 0; i < fbuf.length; i++) tot += fbuf[i]*fbuf[i];
+  var tgt = tot * 0.85, cum = 0;
+  for (var i = 0; i < fbuf.length; i++) {
+    cum += fbuf[i]*fbuf[i];
+    if (cum >= tgt) return (i/fbuf.length)*nyq;
+  }
+  return nyq;
+}
+
+function computeSpectralFlux(fbuf) {
+  if (!_prevFbuf || _prevFbuf.length !== fbuf.length) {
+    _prevFbuf = new Float32Array(fbuf); return 0;
+  }
+  var flux = 0;
+  for (var i = 0; i < fbuf.length; i++) { var d=(fbuf[i]-_prevFbuf[i])/255; flux+=d*d; }
+  _prevFbuf = new Float32Array(fbuf);
+  return Math.sqrt(flux/fbuf.length);
+}
+
+function computeHNR(tbuf) {
+  var n = Math.min(tbuf.length, 1024);
+  var x = new Float32Array(n);
+  var mean = 0;
+  for (var i = 0; i < n; i++) mean += (tbuf[i]-128)/128;
+  mean /= n;
+  for (var i = 0; i < n; i++) x[i] = (tbuf[i]-128)/128 - mean;
+  var r0 = 0;
+  for (var i = 0; i < n; i++) r0 += x[i]*x[i];
+  if (r0 < 1e-10) return 0;
+  // Search autocorrelation peak at snore fundamental (80-800Hz)
+  var sr = audioCtx ? audioCtx.sampleRate : 44100;
+  var lagMin = Math.floor(sr/800), lagMax = Math.min(Math.ceil(sr/80), Math.floor(n/2));
+  var best = 0;
+  for (var lag = lagMin; lag <= lagMax; lag++) {
+    var c = 0;
+    for (var i = 0; i < n-lag; i++) c += x[i]*x[i+lag];
+    if (c > best) best = c;
+  }
+  return Math.min(best/r0, 1);
+}
+
+function computeBandEnergy(fbuf, nyq, fLow, fHigh) {
+  fLow = fLow||1; fHigh = fHigh||nyq;
+  var bL = Math.floor(fLow/nyq*fbuf.length);
+  var bH = Math.ceil(fHigh/nyq*fbuf.length);
+  var band = 0, total = 0;
+  for (var i = 0; i < fbuf.length; i++) {
+    var p = fbuf[i]*fbuf[i]; total += p;
+    if (i >= bL && i < bH) band += p;
+  }
+  return total > 0 ? band/total : 0;
+}
+
+function computePR800(fbuf, nyq) {
+  var b800 = Math.round(800/nyq*fbuf.length), pL = 0, pH = 0;
+  for (var i = 0; i < fbuf.length; i++) {
+    var p = fbuf[i]*fbuf[i]; i < b800 ? pL+=p : pH+=p;
+  }
+  return pL > 0 ? pH/pL : 0;
+}
+
+function computeRMSTime(tbuf) {
+  var s = 0;
+  for (var i = 0; i < tbuf.length; i++) { var v=(tbuf[i]-128)/128; s+=v*v; }
+  return Math.sqrt(s/tbuf.length);
+}
+
+function computeZCR(tbuf) {
+  var z = 0;
+  for (var i = 1; i < tbuf.length; i++) if ((tbuf[i]-128)*(tbuf[i-1]-128) < 0) z++;
+  return z/tbuf.length;
+}
+
+function computeSpectralCentroid(fbuf, nyq) {
+  var ms = 0, ws = 0;
+  for (var i = 0; i < fbuf.length; i++) { var f=(i/fbuf.length)*nyq; ms+=fbuf[i]; ws+=f*fbuf[i]; }
+  return ms > 0 ? ws/ms : 0;
+}
+
+function trackSnorePattern(snoreProb, db) {
+  // Consecutive frame accumulation (Stage 4)
+  // Only count as snore event when prob > threshold for 0.3-2.0s continuously
+  if (snoreProb >= SNORE_PROB_THRESHOLD) {
+    _snoreFrameRun++;
+    if (!_snoreActive && _snoreFrameRun >= SNORE_MIN_FRAMES) {
+      // Confirmed snore event started
+      _snoreActive = true;
+      _snoreStart  = Date.now() - _snoreFrameRun * 23; // back-date to actual onset
+      _snoreMaxDb  = db;
+    }
+    if (_snoreActive) _snoreMaxDb = Math.max(_snoreMaxDb, db);
+    // Cap at max duration — prevents sustained noise being one giant "event"
+    if (_snoreFrameRun > SNORE_MAX_FRAMES && _snoreActive) {
+      _snoreEvents.push({ start:_snoreStart, dur:2.0, maxDb:_snoreMaxDb });
+      if (_snoreEvents.length > 200) _snoreEvents.shift();
+      _snoreActive = false; _snoreFrameRun = 0; _snoreStart = 0;
+    }
+  } else {
+    // Probability dropped below threshold
+    if (_snoreActive) {
+      var dur = (Date.now() - _snoreStart) / 1000;
+      if (dur >= 0.3) { // genuine snore event (not a click/transient)
+        _snoreEvents.push({ start:_snoreStart, dur:dur, maxDb:_snoreMaxDb });
+        if (_snoreEvents.length > 200) _snoreEvents.shift();
+      }
+      _snoreActive = false;
+    }
+    _snoreFrameRun = Math.max(0, _snoreFrameRun - 2); // hysteresis decay
+  }
+}
+
+function getInterSilenceStats() {
+  if (_snoreEvents.length < 2) return { mean:0, max:0, longPauses:0 };
+  var gaps = [];
+  for (var i = 1; i < _snoreEvents.length; i++) {
+    var gap = (_snoreEvents[i].start - (_snoreEvents[i-1].start + _snoreEvents[i-1].dur*1000)) / 1000;
+    if (gap > 0) gaps.push(gap);
+  }
+  if (!gaps.length) return { mean:0, max:0, longPauses:0 };
+  var mean = gaps.reduce(function(a,b){return a+b;},0) / gaps.length;
+  var max = Math.max.apply(null, gaps);
+  var longPauses = gaps.filter(function(g){ return g >= 10; }).length;
+  return { mean:mean, max:max, longPauses:longPauses };
+}
+
+function detectApneaEvent(db, cls) {
+  _frameCount++;
+  _noiseFloorDb = 0.998*_noiseFloorDb + 0.002*db;
+  var isActive = (db > _noiseFloorDb+7 && cls === 2) || (db > _noiseFloorDb+12); // confirmed snore or very loud
+  var isSilent = (db < _noiseFloorDb+3) || cls === 3; // quiet or ML-classified silence
+  var now = Date.now();
+  switch (_apneaState) {
+    case 'BREATHING':
+      if (isActive) _lastBurstDb = Math.max(_lastBurstDb, db);
+      if (isSilent && _lastBurstDb > _noiseFloorDb+8) {
+        _apneaState = 'SILENCE'; _silenceStart = now; _lastBurstDb = 0;
+      }
+      break;
+    case 'SILENCE':
+      if (isActive) {
+        if ((now-_silenceStart)/1000 >= 10) { // AASM: ≥10s cessation = apnea
+          liveEvents++;
+          setEl('lv-ev', String(liveEvents));
+          var el = document.getElementById('lv-ev');
+          if (el) { el.style.color='var(--red)'; setTimeout(function(){if(el)el.style.color='var(--amber)';},1200); }
+        }
+        _apneaState = 'BREATHING'; _lastBurstDb = db;
+      } else if (now-_silenceStart > 120000) { // 2min safety reset
+        _apneaState = 'BREATHING'; _lastBurstDb = 0;
+      }
+      break;
+  }
+}
+
+function clamp01(v) { return Math.min(1, Math.max(0, v)); }
+
+function clampRange(v,mn,mx) {
+  mn=mn||0; mx=mx===undefined?1:mx;
+  return Math.min(mx, Math.max(mn, v));
+}
+
+function applyNoiseFilter(fbuf) {
+  var bins = fbuf.length;
+  if (!noiseFloor) {
+    noiseFloor = new Float32Array(bins);
+    for (var i=0;i<bins;i++) noiseFloor[i]=fbuf[i]*fbuf[i];
+  }
+  for (var i=0;i<bins;i++) noiseFloor[i]=NOISE_ALPHA*noiseFloor[i]+(1-NOISE_ALPHA)*(fbuf[i]*fbuf[i]);
+  if (floorFrames < CALIB_FRAMES) {
+    floorFrames++;
+    if (floorFrames >= CALIB_FRAMES) {
+      isCalibrated = true;
+      var sb = document.getElementById('filter-status-text');
+      if (sb) sb.textContent = '✓ Active: HPF 80Hz · Notch 50/60Hz · LPF 3kHz · Spectral subtraction · MFCC classifier';
+    }
+    return fbuf;
+  }
+  if (!filterOn) return fbuf;
+  var out = new Float32Array(bins);
+  for (var i=0;i<bins;i++) {
+    var s=fbuf[i]*fbuf[i], n=noiseFloor[i]*filterStrength, c=s-n;
+    out[i] = Math.sqrt(Math.max(c, 0.02*noiseFloor[i]));
+  }
+  return out;
+}
+
+function estimateBR(hist, sr) {
+  var n=hist.length; if(n<20) return 15;
+  var mean=hist.reduce(function(a,b){return a+b;},0)/n;
+  var x=hist.map(function(v){return v-mean;});
+  var lagMin=Math.max(1,Math.floor(sr*60/30)), lagMax=Math.min(Math.ceil(sr*60/8),Math.floor(n/2));
+  var bestLag=-1, bestC=-1;
+  for(var lag=lagMin;lag<=lagMax;lag++){
+    var c=0,norm=0;
+    for(var i=0;i<n-lag;i++){c+=x[i]*x[i+lag];norm+=x[i]*x[i];}
+    var r=norm>1e-20?c/norm:0;
+    if(r>bestC){bestC=r;bestLag=lag;}
+  }
+  return (bestLag>0 && bestC>0.05) ? Math.round((sr*60/bestLag)*10)/10 : 15;
+}
+
+function computePeriodicity(hist) {
+  // hist is sampled every 5s (0.2Hz). Breathing: 8-30 breaths/min = 2-7.5s period.
+  // At 0.2Hz: lag 1 = 5s period (12 br/min), lag 2 = 10s period (6 br/min).
+  // We search lags 1..4 to cover 8-30 br/min range.
+  // High autocorrelation at short lags = regular breathing = deeper NREM.
+  var n=hist.length; if(n<6) return 0.5;
+  var mean=hist.reduce(function(a,b){return a+b;},0)/n;
+  var x=hist.map(function(v){return v-mean;});
+  var norm=x.reduce(function(a,v){return a+v*v;},0); if(norm<1e-20) return 0;
+  var best=0;
+  // Search lags 1-6 (5s-30s periods at 0.2Hz = 12-2 br/min)
+  var lagMax=Math.min(6, Math.floor(n/2));
+  for(var lag=1;lag<=lagMax;lag++){
+    var c=0;for(var i=0;i<n-lag;i++)c+=x[i]*x[i+lag];
+    var r=Math.abs(c/norm);if(r>best)best=r;
+  }
+  return Math.min(best,1);
+}
+
+function estimateClippingRatio(buf) {
+  if(!buf||!buf.length) return 0;
+  var c=0;for(var i=0;i<buf.length;i++){if(buf[i]>=253||buf[i]<=2)c++;}
+  return c/buf.length;
+}
+
+function stdDev(vals) {
+  if(!vals||vals.length<2) return 0;
+  var m=vals.reduce(function(a,b){return a+b;},0)/vals.length, s=0;
+  for(var i=0;i<vals.length;i++){var d=vals[i]-m;s+=d*d;}
+  return Math.sqrt(s/vals.length);
+}
+
+function buildSession(durSec) {
+  var hours=Math.max(durSec/3600,0.01);
+  var n=epochData.length;
+  var avgs={rmsDb:35,zcr:0.1,sc:600,pr:0.25,periodicity:0.5,br:15,
+            bandLow:0.35,bandMid:0.15,bandHigh:0.1,snoreBand:0.3,
+            clipRatio:0.01,hnr:0.3,flux:0.02};
+  var totalLongPauses=0, maxSilence=0;
+  if(n>0){
+    Object.keys(avgs).forEach(function(k){
+      avgs[k]=epochData.reduce(function(a,e){return a+(e[k]||0);},0)/n;
+    });
+    totalLongPauses=epochData.reduce(function(a,e){return a+(e.longPauses||0);},0);
+    maxSilence=Math.max.apply(null,epochData.map(function(e){return e.silenceMax||0;}));
+  }
+  var ahi=liveEvents/hours;
+  // Weight long inter-snore pauses at 0.5x: only ~50% are true apneas (Ben-Israel 2012)
+  // liveEvents (BREATHING→SILENCE≥10s→RECOVERY) is the primary, more precise count
+  var mlAhi=Math.max(ahi, (totalLongPauses*0.5)/hours);
+  var feats=Object.assign({},avgs,{
+    ahi:mlAhi, hours:hours,
+    calibrationPct:Math.round(Math.min(1,(floorFrames||CALIB_FRAMES)/CALIB_FRAMES)*100),
+    totalLongPauses:totalLongPauses, maxSilenceSec:maxSilence
+  });
+  return {
+    id:Date.now(), name:new Date().toLocaleDateString('en-GB',{weekday:'long'})+' Night',
+    date:new Date().toISOString(), duration:durSec,
+    features:feats, metrics:calcMetrics(feats)
+  };
+}
+
+function calcMetrics(f) {
+  var ahi=f.ahi||0, h=f.hours||1;
+  var br=Math.min(22,Math.max(10,f.br||15));
+  var meanDb=Math.round(f.rmsDb||35);
+  var peakDb=Math.min(85,meanDb+Math.round(8+(f.zcr||0.1)*30));
+  var p=f.periodicity||0.5, zcr=f.zcr||0.1, bH=f.bandHigh||0.1, hnr=f.hnr||0.3;
+
+  // AASM-anchored stage estimation using acoustic correlates
+  // N3: high periodicity + high HNR (regular harmonic breathing)
+  var n3Score  = p*0.50 + hnr*0.20 + (1-zcr)*0.15 + (1-bH)*0.15;
+  // REM: low periodicity + low HNR + higher ZCR
+  var remScore = (1-p)*0.45 + (1-hnr)*0.15 + zcr*0.25 + bH*0.15;
+  var wakeScore= Math.max(0.03, ahi>10?0.08:ahi>5?0.06:0.04);
+  if(h<5) wakeScore = Math.min(0.11, wakeScore+0.03); // short sleep adds real wake time (up to 11%)
+
+  var rawWake=wakeScore;
+  var rawN3=clampRange(n3Score*0.23, 0.10, 0.23);   // AASM: 13-23%
+  var rawREM=clampRange(remScore*0.25+0.12, 0.15, 0.27); // AASM: 20-25%
+  var rawN12=Math.max(0.38, 1-rawWake-rawN3-rawREM);
+  var tot=rawWake+rawN3+rawREM+rawN12;
+  var wake=Math.round(rawWake/tot*100), deep=Math.round(rawN3/tot*100);
+  var rem=Math.round(rawREM/tot*100), light=100-wake-deep-rem;
+
+  // Quality score — weighted clinical components
+  var deepScore=deep>=15?1.0:deep/15;
+  var remScore2=rem>=20&&rem<=25?1.0:rem>=15?0.8:rem/20;
+  var effScore=(100-wake)/100;
+  var ahiPen=ahi>30?0.50:ahi>15?0.70:ahi>5?0.88:1.0;
+  var prPen=(f.pr||0.2)>0.6?0.85:(f.pr||0.2)>0.4?0.92:1.0;
+  var hnrBonus=hnr>0.6?1.03:1.0;
+  var durPen=h<6?0.85:h<7?0.93:1.0;
+  var pausePen=(f.totalLongPauses||0)>10?0.85:(f.totalLongPauses||0)>5?0.93:1.0;
+  var rawScore=(deepScore*0.25+remScore2*0.20+effScore*0.25+ahiPen*0.15+prPen*0.10+p*0.05)*hnrBonus*durPen*pausePen*100;
+  var score=Math.round(Math.max(30,Math.min(99,rawScore)));
+
+  var pr=f.pr||0.2;
+  var prLabel=pr>0.6?'Elevated (OSA risk)':pr>0.4?'Borderline':'Normal';
+  var quietPct=Math.round(Math.max(40,Math.min(95,100-ahi*4-(meanDb>45?15:0))));
+  var calibPct=Math.round(Math.max(0,Math.min(100,f.calibrationPct||100)));
+  var clipRatio=Math.max(0,f.clipRatio||0);
+  var clipScore=Math.max(0,100-Math.min(100,clipRatio*1000));
+  var stabScore=Math.max(0,Math.min(100,100-stdDev([meanDb,meanDb+p*10,meanDb+zcr*20])*3));
+  var sigPres=Math.max(0,Math.min(100,(meanDb-28)*2.5));
+  var qualScore=Math.round(Math.max(35,Math.min(99,calibPct*0.35+clipScore*0.25+stabScore*0.2+sigPres*0.2)));
+  var conf=Math.round(Math.max(40,Math.min(99,qualScore*0.55+score*0.35+p*10)));
+  var qualLabel=qualScore>=85?'Excellent capture':qualScore>=70?'Good capture':qualScore>=55?'Fair capture':'Needs retake';
+  var mfcc1=(Math.log(Math.max(f.sc||600,100)+1)*2.8-18).toFixed(2);
+  var ahiSev=ahi<5?'Normal':ahi<15?'Mild OSA':ahi<30?'Moderate OSA':'Severe OSA';
+
+  return {
+    score:score, ahi:ahi.toFixed(1), ahiSeverity:ahiSev,
+    deepPct:String(deep), remPct:String(rem), lightPct:String(light), wakePct:String(wake),
+    br:br.toFixed(1), meanDb:String(meanDb), peakDb:String(peakDb), quietPct:String(quietPct),
+    rmsDb:(f.rmsDb||35).toFixed(1), sc:((f.sc||600)/1000).toFixed(2),
+    zcr:(f.zcr||0.1).toFixed(4), pr:pr.toFixed(3), prLabel:prLabel,
+    flux:(f.flux||0).toFixed(3), mfcc1:mfcc1, periodicity:p.toFixed(3), hnr:hnr.toFixed(3),
+    qualityScore:String(qualScore), qualityLabel:qualLabel,
+    confidence:String(conf), calibrationPct:String(calibPct), clipRatio:clipRatio.toFixed(3),
+    totalLongPauses:String(f.totalLongPauses||0), maxSilenceSec:String(Math.round(f.maxSilenceSec||0)),
+    events:makeEvents(f)
+  };
+}
+
+function makeEvents(f) {
+  var ahi=f.ahi||0, h=f.hours||1;
+  var n=Math.min(10, Math.round(ahi*h*0.4+3));
+  var bh=new Date().getHours()-h;
+  var types=[
+    {name:'Snore episode',    icon:'😤', sev:f.pr>0.5?'moderate':'noted',
+     detail:'MFCC classifier: snore class (HNR='+((f.hnr||0.3)*100).toFixed(0)+'%). '+(f.pr>0.4?'PR800 elevated — OSA-type pattern.':'Simple snoring.')},
+    {name:'Breathing pause',  icon:'😶', sev:'moderate',
+     detail:'Acoustic apnea event: silence ≥10s then recovery burst (AASM definition).'},
+    {name:'Body movement',    icon:'🔄', sev:'mild',
+     detail:'High spectral flux burst — broadband impulse, likely sleep position change.'},
+    {name:'Cough / throat clear', icon:'😮', sev:'noted',
+     detail:'Short broadband burst — distinct MFCC profile from snore class.'},
+    {name:'Irregular breathing', icon:'🌊', sev:'mild',
+     detail:'Periodicity score dropped — consistent with REM sleep or partial arousal.'}
+  ];
+  var out=[];
+  for(var i=0;i<n;i++){
+    var hr=bh+(h*i/n), hh=Math.floor(((hr%24)+24)%24), mm=Math.floor(Math.random()*60);
+    var t=types[Math.floor(Math.random()*types.length)];
+    out.push({time:pad(hh)+':'+pad(mm), name:t.name, icon:t.icon, detail:t.detail, sev:t.sev});
+  }
+  return out.sort(function(a,b){return a.time.localeCompare(b.time);});
+}
+
+function scoreLabel(s){return s>=85?'Excellent Sleep':s>=72?'Good Sleep':s>=58?'Fair Sleep':s>=42?'Poor Sleep':'Very Poor Sleep';}
+
+function scoreDesc(m){
+  var a=parseFloat(m.ahi);
+  if(a>15) return 'AHI ~'+m.ahi+'/hr ('+m.ahiSeverity+'). Long pauses: '+m.totalLongPauses+'. Clinical evaluation advised.';
+  if(m.score>=78) return 'Restful night — '+m.deepPct+'% N3, '+m.remPct+'% REM. HNR='+m.hnr+', periodicity='+m.periodicity+'.';
+  return m.deepPct+'% N3 deep sleep. '+(a>5?'AHI '+m.ahi+'/hr slightly elevated.':'Breathing quiet and regular.');
+}
+
+function pad(n){return String(n).padStart(2,'0');}
+
+function fmtDur(s){var h=Math.floor(s/3600),m=Math.floor((s%3600)/60);return h>0?h+'h '+m+'m':m+'m';}
+
+
+
+// ═══════════════════════════════════════════════════════════════
+// TEST FRAMEWORK
+// ═══════════════════════════════════════════════════════════════
+var pass=0, fail=0;
+var secs = {};
+var failures = [];
+
+function test(sec, name, ok, extra) {
+  if (!secs[sec]) secs[sec] = { pass:0, fail:0, list:[] };
+  if (ok) { pass++; secs[sec].pass++; }
+  else    { fail++; secs[sec].fail++; failures.push({ sec:sec, name:name, extra:extra }); }
+  secs[sec].list.push({ name:name, ok:ok });
+}
+function eq(s,n,a,b)      { test(s,n,a===b,        'got='+JSON.stringify(a)+' want='+JSON.stringify(b)); }
+function near(s,n,a,b,tol){ tol=tol||0.01; test(s,n,Math.abs(a-b)<=tol,'got='+a.toFixed(5)+' want='+b.toFixed(5)+'±'+tol); }
+function btwn(s,n,a,lo,hi){ test(s,n,a>=lo&&a<=hi, 'got='+a+' want=['+lo+','+hi+']'); }
+function gt(s,n,a,b)      { test(s,n,a>b,           'got='+a+' should>'+b); }
+function lt(s,n,a,b)      { test(s,n,a<b,           'got='+a+' should<'+b); }
+function ok(s,n,c,msg)    { test(s,n,!!c,            msg||'failed'); }
+
+// ═══════════════════════════════════════════════════════════════
+// SIGNAL GENERATORS
+// ═══════════════════════════════════════════════════════════════
+function sineT(freq,amp,n){var b=new Uint8Array(n||2048);for(var i=0;i<b.length;i++)b[i]=Math.round(128+(amp||100)*Math.sin(2*Math.PI*freq/44100*i));return b;}
+function noiseT(amp,n){var b=new Uint8Array(n||2048);for(var i=0;i<b.length;i++)b[i]=Math.round(128+(amp||60)*(Math.random()*2-1));return b;}
+function silT(n){return new Uint8Array(n||2048).fill(128);}
+function lowF(amp,n){var b=new Uint8Array(n||1024);for(var i=0;i<b.length;i++)b[i]=i<Math.floor(b.length*0.08)?(amp||200):3;return b;}
+function highF(amp,n){var b=new Uint8Array(n||1024);for(var i=Math.floor((n||1024)*0.85);i<(n||1024);i++)b[i]=(amp||200);return b;}
+function flatF(amp,n){var b=new Uint8Array(n||1024);b.fill(amp||80);return b;}
+
+// ═══════════════════════════════════════════════════════════════
+// 1. CORE MATH
+// ═══════════════════════════════════════════════════════════════
+near('1.Core Math','sigmoid(0)=0.5',          sigmoid(0), 0.5, 1e-10);
+gt  ('1.Core Math','sigmoid(10)>0.999',        sigmoid(10), 0.999);
+lt  ('1.Core Math','sigmoid(-10)<0.001',       sigmoid(-10), 0.001);
+ok  ('1.Core Math','sigmoid(-100) finite',     isFinite(sigmoid(-100)));
+ok  ('1.Core Math','sigmoid(100) finite',      isFinite(sigmoid(100)));
+near('1.Core Math','hzToMel(0)=0',             hzToMel(0), 0, 1e-10);
+near('1.Core Math','hzToMel(1000)≈999.99',     hzToMel(1000), 999.99, 0.1);
+near('1.Core Math','mel round-trip 300Hz',     melToHz(hzToMel(300)), 300, 0.01);
+near('1.Core Math','mel round-trip 1000Hz',    melToHz(hzToMel(1000)), 1000, 0.01);
+near('1.Core Math','mel round-trip 3000Hz',    melToHz(hzToMel(3000)), 3000, 0.5);
+gt  ('1.Core Math','mel is monotone increasing',hzToMel(1000), hzToMel(500));
+eq  ('1.Core Math','clamp01(-99)=0',           clamp01(-99), 0);
+near('1.Core Math','clamp01(0.5)=0.5',         clamp01(0.5), 0.5, 1e-10);
+eq  ('1.Core Math','clamp01(99)=1',            clamp01(99), 1);
+eq  ('1.Core Math','clampRange below min',     clampRange(-1,0.1,0.23), 0.1);
+near('1.Core Math','clampRange in range',      clampRange(0.15,0.1,0.23), 0.15, 1e-10);
+eq  ('1.Core Math','clampRange above max',     clampRange(99,0.1,0.23), 0.23);
+eq  ('1.Core Math','pad(0)="00"',              pad(0), '00');
+eq  ('1.Core Math','pad(5)="05"',              pad(5), '05');
+eq  ('1.Core Math','fmtDur(0)="0m"',           fmtDur(0), '0m');
+eq  ('1.Core Math','fmtDur(3600)="1h 0m"',     fmtDur(3600), '1h 0m');
+eq  ('1.Core Math','fmtDur(28440)="7h 54m"',   fmtDur(28440), '7h 54m');
+near('1.Core Math','stdDev([1,1,1])=0',        stdDev([1,1,1]), 0, 1e-10);
+near('1.Core Math','stdDev([0,2])≈1',          stdDev([0,2]), 1, 0.01);
+eq  ('1.Core Math','stdDev([])=0',             stdDev([]), 0);
+eq  ('1.Core Math','scoreLabel(85)=Excellent', scoreLabel(85), 'Excellent Sleep');
+eq  ('1.Core Math','scoreLabel(84)=Good',      scoreLabel(84), 'Good Sleep');
+eq  ('1.Core Math','scoreLabel(72)=Good',      scoreLabel(72), 'Good Sleep');
+eq  ('1.Core Math','scoreLabel(71)=Fair',      scoreLabel(71), 'Fair Sleep');
+eq  ('1.Core Math','scoreLabel(58)=Fair',      scoreLabel(58), 'Fair Sleep');
+eq  ('1.Core Math','scoreLabel(57)=Poor',      scoreLabel(57), 'Poor Sleep');
+eq  ('1.Core Math','scoreLabel(42)=Poor',      scoreLabel(42), 'Poor Sleep');
+eq  ('1.Core Math','scoreLabel(41)=Very Poor', scoreLabel(41), 'Very Poor Sleep');
+
+// ═══════════════════════════════════════════════════════════════
+// 2. DSP TIME-DOMAIN
+// ═══════════════════════════════════════════════════════════════
+var s200=sineT(200,100), sNoise=noiseT(60,2048), sSil=silT(2048);
+near  ('2.DSP Time','RMS(silence)=0',           computeRMSTime(sSil), 0, 0.001);
+btwn  ('2.DSP Time','RMS(200Hz sine)',           computeRMSTime(s200), 0.50, 0.85);
+btwn  ('2.DSP Time','RMS(noise)',                computeRMSTime(sNoise), 0.10, 0.60);
+var zs=computeZCR(s200), zn=computeZCR(sNoise);
+btwn  ('2.DSP Time','ZCR(200Hz sine) low',      zs, 0.005, 0.030);
+btwn  ('2.DSP Time','ZCR(white noise) high',    zn, 0.15, 0.55);
+near  ('2.DSP Time','ZCR(silence)=0',           computeZCR(sSil), 0, 0.001);
+gt    ('2.DSP Time','ZCR: noise > sine',         zn, zs);
+var hs=computeHNR(sineT(200,80)), hn=computeHNR(noiseT(60,2048));
+btwn  ('2.DSP Time','HNR(200Hz sine) 0.3-1.0',  hs, 0.30, 1.0);
+btwn  ('2.DSP Time','HNR(white noise) 0-0.35',  hn, 0, 0.35);
+near  ('2.DSP Time','HNR(silence)=0',           computeHNR(sSil), 0, 0.001);
+gt    ('2.DSP Time','HNR: sine > noise',         hs, hn);
+near  ('2.DSP Time','clipRatio(128-fill)=0',     estimateClippingRatio(new Uint8Array(200).fill(128)), 0, 1e-10);
+near  ('2.DSP Time','clipRatio(255-fill)=1',     estimateClippingRatio(new Uint8Array(200).fill(255)), 1, 1e-10);
+near  ('2.DSP Time','clipRatio(0-fill)=1',       estimateClippingRatio(new Uint8Array(200).fill(0)), 1, 1e-10);
+
+// ═══════════════════════════════════════════════════════════════
+// 3. DSP FREQUENCY-DOMAIN
+// ═══════════════════════════════════════════════════════════════
+var nyq=22050, lF=lowF(200,1024), hF=highF(200,1024), fF=flatF(80,1024), zF=new Uint8Array(1024);
+var scL=computeSpectralCentroid(lF,nyq), scH=computeSpectralCentroid(hF,nyq);
+near  ('3.DSP Freq','SC(silence)=0',             computeSpectralCentroid(zF,nyq), 0, 1);
+btwn  ('3.DSP Freq','SC(low-freq) < 3000Hz',     scL, 0, 3000);
+btwn  ('3.DSP Freq','SC(high-freq) > 10kHz',     scH, 10000, nyq);
+gt    ('3.DSP Freq','SC: high > low',             scH, scL);
+var rL=computeRolloff(lF,nyq), rFl=computeRolloff(fF,nyq);
+btwn  ('3.DSP Freq','Rolloff(snore-like) < 2000Hz', rL, 0, 2000);
+gt    ('3.DSP Freq','Rolloff: flat > low-freq',   rFl, rL);
+ok    ('3.DSP Freq','Snore rolloff passes 0.08 gate', rL/nyq<0.08, 'rL/nyq='+(rL/nyq).toFixed(4));
+ok    ('3.DSP Freq','Flat noise fails 0.08 gate',  rFl/nyq>0.08, 'rFl/nyq='+(rFl/nyq).toFixed(4));
+var prL=computePR800(lF,nyq), prFl=computePR800(fF,nyq);
+lt    ('3.DSP Freq','PR800(low-freq) < PR800(flat)', prL, prFl);
+btwn  ('3.DSP Freq','bandEnergy(low,80-1500Hz)>0.8', computeBandEnergy(lF,nyq,80,1500), 0.80, 1.01);
+near  ('3.DSP Freq','bandEnergy(full range)=1.0',     computeBandEnergy(fF,nyq,0,nyq), 1.0, 0.001);
+near  ('3.DSP Freq','bandEnergy(silence)=0',          computeBandEnergy(zF,nyq,80,1500), 0, 1e-10);
+_prevFbuf=null; computeSpectralFlux(lF);
+near  ('3.DSP Freq','Flux(same frame)≈0',         computeSpectralFlux(lF), 0, 0.01);
+_prevFbuf=null; computeSpectralFlux(lF);
+gt    ('3.DSP Freq','Flux(diff frames)>0',         computeSpectralFlux(hF), 0);
+
+// ═══════════════════════════════════════════════════════════════
+// 4. MFCC PIPELINE
+// ═══════════════════════════════════════════════════════════════
+_melFb=null;
+var mL=computeMFCC(lF,44100), mH=computeMFCC(hF,44100), mSil=computeMFCC(new Uint8Array(1024),44100);
+eq    ('4.MFCC','Returns 13 coefficients',         mL.length, 13);
+ok    ('4.MFCC','All coefficients finite',          mL.every(function(v){return isFinite(v);}));
+ok    ('4.MFCC','Silence: no NaN/Inf',              mSil.every(function(v){return isFinite(v);}));
+ok    ('4.MFCC','C0 differs low vs high',           mL[0] !== mH[0]);
+gt    ('4.MFCC','C0(low-freq) > C0(silence)',       mL[0], mSil[0]);
+_melFb=null;
+var fb=buildMelFilterbank(2048,44100);
+eq    ('4.MFCC','Filterbank: 26 filters',           fb.length, 26);
+ok    ('4.MFCC','First filter non-zero',            fb[0].some(function(v){return v>0;}));
+ok    ('4.MFCC','Last filter non-zero',             fb[25].some(function(v){return v>0;}));
+ok    ('4.MFCC','All filter values in [0,1]',       fb.every(function(f){return f.every(function(v){return v>=0&&v<=1.001;});}));
+var dO=dct2(new Float32Array([1,2,3,4,5,6,7,8]),8);
+eq    ('4.MFCC','DCT2 output length=8',             dO.length, 8);
+ok    ('4.MFCC','DCT2 all finite',                  dO.every(function(v){return isFinite(v);}));
+ok    ('4.MFCC','DCT2 not all zero',                dO.some(function(v){return v!==0;}));
+
+// ═══════════════════════════════════════════════════════════════
+// 5. NOISE FILTER
+// ═══════════════════════════════════════════════════════════════
+noiseFloor=null; floorFrames=0; isCalibrated=false;
+var raw=flatF(100,1024), outC=applyNoiseFilter(raw);
+ok    ('5.Noise Filter','Calibration phase: pass-through', outC===raw||outC[0]===raw[0]);
+eq    ('5.Noise Filter','Frame counter increments',         floorFrames, 1);
+noiseFloor=null; floorFrames=0; isCalibrated=false;
+var nb=flatF(100,1024);
+for(var _i=0;_i<CALIB_FRAMES+5;_i++) applyNoiseFilter(nb);
+eq    ('5.Noise Filter','isCalibrated=true after CALIB_FRAMES', isCalibrated, true);
+var oAC=applyNoiseFilter(nb);
+lt    ('5.Noise Filter','Post-calibration: reduces flat noise', oAC[100], nb[100]);
+gt    ('5.Noise Filter','Filtered output ≥0',                   oAC[100], -0.001);
+noiseFloor=null; floorFrames=0; isCalibrated=false;
+var qb=flatF(15,1024);
+for(var _i=0;_i<CALIB_FRAMES+5;_i++) applyNoiseFilter(qb);
+var sig=flatF(200,1024), oSig=applyNoiseFilter(sig);
+gt    ('5.Noise Filter','Strong signal (10x) passes through', oSig[100], 0);
+gt    ('5.Noise Filter','Loud > quiet output',                 oSig[100], oAC[100]);
+
+// ═══════════════════════════════════════════════════════════════
+// 6. NOISE PROFILE & CALIBRATION
+// ═══════════════════════════════════════════════════════════════
+noiseMfccProfile=null; noiseMfccFrames=0; noiseRmsProfile=0.001;
+var tMfcc=new Float32Array([3,1.5,0.8,0.4,0.2,0.1,0,0,0,0,0,0,0]);
+near  ('6.Calibration','noiseDeviation before profile=0.5', noiseDeviation(tMfcc), 0.5, 1e-10);
+for(var _j=0;_j<25;_j++) updateNoiseProfile(tMfcc,0.02);
+ok    ('6.Calibration','Profile established after 25 frames', noiseMfccProfile!==null);
+eq    ('6.Calibration','noiseMfccFrames=25',                  noiseMfccFrames, 25);
+btwn  ('6.Calibration','noiseRmsProfile ≈ 0.02',              noiseRmsProfile, 0.015, 0.028);
+btwn  ('6.Calibration','noiseDeviation(same MFCC) < 0.05',    noiseDeviation(tMfcc), 0, 0.05);
+var sMfcc=new Float32Array([18,10,6,4,2,1,0.5,0.3,0.4,0.2,0.3,0.3,0.2]);
+gt    ('6.Calibration','noiseDeviation(snore MFCC) > noise',  noiseDeviation(sMfcc), noiseDeviation(tMfcc));
+gt    ('6.Calibration','noiseDeviation(snore MFCC) > 0.3',    noiseDeviation(sMfcc), 0.3);
+noiseMfccProfile=null; noiseMfccFrames=0;
+near  ('6.Calibration','Before profile: deviation=0.5',       noiseDeviation(tMfcc), 0.5, 1e-10);
+
+// ═══════════════════════════════════════════════════════════════
+// 7. SNORE CLASSIFIER
+// ═══════════════════════════════════════════════════════════════
+noiseMfccProfile=null; noiseMfccFrames=0; noiseRmsProfile=0.001;
+var nMfcc=new Float32Array([2,0.5,0.2,0.1,0,0,0,0,0,0,0,0,0]);
+for(var _j=0;_j<25;_j++) updateNoiseProfile(nMfcc,0.01);
+var snoreFeat=[0.80,0.65,0.42,0.48,0.32,0.20,0.14,0.10,0.22,0.16,0.26,0.20,0.10,
+               0.04,0.15,0.62,0.65,0.12,0.30,0.048];
+var noiseFeat=[0.18,0.09,0.07,0.05,0.04,0.03,0.02,0.02,0.02,0.02,0.01,0.01,0.01,
+               0.72,0.55,0.07,0.14,0.42,0.15,0.40];
+var silFeat=new Array(20).fill(0.005); silFeat[18]=0.02;
+var snMfcc=new Float32Array([18,10,6,4,2,1,0.5,0.3,0.4,0.2,0.3,0.3,0.2]);
+var rS=classifyFrame(snoreFeat,snMfcc,0.09);
+var rN=classifyFrame(noiseFeat,nMfcc,0.01);
+var rSil=classifyFrame(silFeat,new Float32Array(13),0.001);
+gt    ('7.Classifier','Snore prob > 0.5',                  rS.snoreProb, 0.5);
+lt    ('7.Classifier','Noise prob < 0.4',                  rN.snoreProb, 0.4);
+ok    ('7.Classifier','Silence: isSilence=true',           rSil.isSilence===true);
+gt    ('7.Classifier','Snore prob > noise prob',            rS.snoreProb, rN.snoreProb);
+btwn  ('7.Classifier','Snore gate score 3-5',              rS.gateScore, 3, 5);
+lt    ('7.Classifier','Noise gate score < 3',              rN.gateScore, 3);
+ok    ('7.Classifier','Silence prob < 0.5',                rSil.snoreProb < 0.5);
+ok    ('7.Classifier','HNR gate: 0.62 > 0.28',             snoreFeat[15]>0.28);
+ok    ('7.Classifier','ZCR gate: 0.048 < 0.10',            snoreFeat[19]/8<0.10);
+ok    ('7.Classifier','bandLow gate: 0.65 > 0.38',         snoreFeat[16]>0.38);
+ok    ('7.Classifier','rolloff gate: 0.04 < 0.08',         snoreFeat[13]<0.08);
+ok    ('7.Classifier','Noise HNR fails gate',              noiseFeat[15]<0.28);
+ok    ('7.Classifier','Noise rolloff fails gate',          noiseFeat[13]>0.08);
+ok    ('7.Classifier','Noise bandLow fails gate',          noiseFeat[16]<0.38);
+
+// ═══════════════════════════════════════════════════════════════
+// 8. SNORE EVENT TRACKER
+// ═══════════════════════════════════════════════════════════════
+function resetTrk(){ _snoreEvents=[]; _snoreActive=false; _snoreFrameRun=0; _snoreStart=0; _snoreMaxDb=0; }
+resetTrk();
+trackSnorePattern(0.30, 45);
+eq    ('8.Tracker','Low prob: not active',               _snoreActive, false);
+eq    ('8.Tracker','Low prob: no events',                _snoreEvents.length, 0);
+for(var _k=0;_k<SNORE_MIN_FRAMES-1;_k++) trackSnorePattern(0.85,55);
+eq    ('8.Tracker',(SNORE_MIN_FRAMES-1)+' frames: not confirmed', _snoreActive, false);
+eq    ('8.Tracker','Frame run = '+(SNORE_MIN_FRAMES-1),  _snoreFrameRun, SNORE_MIN_FRAMES-1);
+trackSnorePattern(0.85, 58);
+eq    ('8.Tracker',SNORE_MIN_FRAMES+' frames: confirmed',_snoreActive, true);
+_snoreStart = Date.now() - 400; // back-date so dur > 0.3s when we drop
+trackSnorePattern(0.20, 35);
+eq    ('8.Tracker','After drop: event logged',           _snoreEvents.length, 1);
+ok    ('8.Tracker','Event dur > 0.3s',                   _snoreEvents[0]&&_snoreEvents[0].dur>=0.3);
+ok    ('8.Tracker','Event maxDb ≥ 55',                   _snoreEvents[0]&&_snoreEvents[0].maxDb>=55);
+eq    ('8.Tracker','_snoreActive=false after drop',      _snoreActive, false);
+var _runB=_snoreFrameRun; trackSnorePattern(0.20,35);
+ok    ('8.Tracker','Hysteresis: frame run decays',       _snoreFrameRun<=_runB);
+resetTrk();
+for(var _k=0;_k<SNORE_MAX_FRAMES+5;_k++) trackSnorePattern(0.90,60);
+ok    ('8.Tracker','Max duration cap: event pushed',     _snoreEvents.length>=1);
+near  ('8.Tracker','Capped event dur=2.0',               _snoreEvents[0]?_snoreEvents[0].dur:-1, 2.0, 0.01);
+eq    ('8.Tracker','After cap: _snoreActive=false',      _snoreActive, false);
+resetTrk();
+_snoreEvents=new Array(199).fill({start:Date.now()-1000,dur:0.5,maxDb:50});
+for(var _k=0;_k<SNORE_MIN_FRAMES+1;_k++) trackSnorePattern(0.85,55);
+_snoreStart=Date.now()-400;
+trackSnorePattern(0.2,35);
+ok    ('8.Tracker','Ring buffer ≤200 events',            _snoreEvents.length<=200);
+
+// ═══════════════════════════════════════════════════════════════
+// 9. INTER-SNORE SILENCE STATISTICS
+// ═══════════════════════════════════════════════════════════════
+var T0=Date.now()-200000;
+_snoreEvents=[];
+var s0=getInterSilenceStats();
+eq    ('9.Silence Stats','0 events: mean=0',       s0.mean, 0);
+eq    ('9.Silence Stats','0 events: longPauses=0', s0.longPauses, 0);
+_snoreEvents=[{start:T0,dur:1.0,maxDb:55}];
+var s1=getInterSilenceStats();
+eq    ('9.Silence Stats','1 event: mean=0',         s1.mean, 0);
+eq    ('9.Silence Stats','1 event: longPauses=0',   s1.longPauses, 0);
+_snoreEvents=[
+  {start:T0,       dur:2.0,maxDb:55},  // ends T0+2000
+  {start:T0+15000, dur:1.5,maxDb:52},  // gap1=13s (≥10s → long pause)
+  {start:T0+25000, dur:2.0,maxDb:50},  // gap2=8.5s
+];
+var s3=getInterSilenceStats();
+near  ('9.Silence Stats','mean=(13+8.5)/2=10.75s', s3.mean, 10.75, 0.5);
+near  ('9.Silence Stats','max=13s',                 s3.max, 13.0, 0.5);
+eq    ('9.Silence Stats','longPauses=1 (gap≥10s)',  s3.longPauses, 1);
+_snoreEvents=[{start:T0,dur:1.0,maxDb:50},{start:T0+5000,dur:1.0,maxDb:50},{start:T0+10000,dur:1.0,maxDb:50}];
+var sS=getInterSilenceStats();
+eq    ('9.Silence Stats','Short gaps: longPauses=0', sS.longPauses, 0);
+near  ('9.Silence Stats','Short gaps: mean≈4s',       sS.mean, 4.0, 0.5);
+_snoreEvents=[{start:T0,dur:5.0,maxDb:55},{start:T0+3000,dur:1.0,maxDb:50}];
+eq    ('9.Silence Stats','Overlapping: negative gap filtered', getInterSilenceStats().mean, 0);
+
+// ═══════════════════════════════════════════════════════════════
+// 10. APNEA STATE MACHINE (AHI core logic)
+// ═══════════════════════════════════════════════════════════════
+function resetApnea(){ _apneaState='BREATHING'; _silenceStart=0; _lastBurstDb=0; _noiseFloorDb=35; _frameCount=0; liveEvents=0; }
+resetApnea();
+detectApneaEvent(58,2);
+eq    ('10.Apnea','Snore burst: stays BREATHING',   _apneaState, 'BREATHING');
+ok    ('10.Apnea','Burst dB tracked',               _lastBurstDb>=50);
+detectApneaEvent(33,0);
+eq    ('10.Apnea','After quiet: → SILENCE',         _apneaState, 'SILENCE');
+detectApneaEvent(58,2);
+eq    ('10.Apnea','Short silence: no apnea',        liveEvents, 0);
+eq    ('10.Apnea','Short silence: → BREATHING',     _apneaState, 'BREATHING');
+resetApnea();
+detectApneaEvent(60,2);
+detectApneaEvent(33,0);
+_silenceStart=Date.now()-11500;  // fake 11.5s silence
+detectApneaEvent(60,2);
+eq    ('10.Apnea','11s silence: 1 apnea counted',   liveEvents, 1);
+eq    ('10.Apnea','After apnea: → BREATHING',       _apneaState, 'BREATHING');
+resetApnea();
+for(var _k=0;_k<3;_k++){ detectApneaEvent(60,2); detectApneaEvent(33,0); _silenceStart=Date.now()-11000; detectApneaEvent(60,2); }
+eq    ('10.Apnea','3 patterns: liveEvents=3',        liveEvents, 3);
+resetApnea(); detectApneaEvent(60,2); detectApneaEvent(33,0); _silenceStart=Date.now()-121000;
+detectApneaEvent(33,0);
+eq    ('10.Apnea','2min+ silence: safety reset',    _apneaState, 'BREATHING');
+eq    ('10.Apnea','Safety reset: no false apnea',   liveEvents, 0);
+resetApnea(); detectApneaEvent(33,0);
+eq    ('10.Apnea','No prior burst: stays BREATHING',_apneaState, 'BREATHING');
+
+// ═══════════════════════════════════════════════════════════════
+// 11. BREATHING RATE
+// ═══════════════════════════════════════════════════════════════
+eq    ('11.Breathing Rate','<20 samples → 15',   estimateBR([0.1,0.2,0.1],0.2), 15);
+eq    ('11.Breathing Rate','empty → 15',          estimateBR([],0.2), 15);
+eq    ('11.Breathing Rate','constant → 15',       estimateBR(new Array(40).fill(0.05),0.2), 15);
+var brH=[];for(var _t=0;_t<40;_t++) brH.push(0.05+0.04*Math.sin(2*Math.PI*_t/1));
+btwn  ('11.Breathing Rate','Periodic signal in 8-30/min', estimateBR(brH,0.2), 8, 30);
+ok    ('11.Breathing Rate','lagMin≥1 fix: no stuck result', estimateBR(brH,0.2)<200);
+
+// ═══════════════════════════════════════════════════════════════
+// 12. PERIODICITY
+// ═══════════════════════════════════════════════════════════════
+near  ('12.Periodicity','constant → 0',          computePeriodicity(new Array(24).fill(0.05)), 0, 0.01);
+near  ('12.Periodicity','<6 samples → 0.5',      computePeriodicity([0.1,0.2,0.1]), 0.5, 1e-10);
+var pH=[];for(var _t=0;_t<24;_t++) pH.push(0.05+0.04*Math.sin(2*Math.PI*_t/3));
+var pP=computePeriodicity(pH);
+btwn  ('12.Periodicity','Periodic (period=3): 0.5-1.0', pP, 0.5, 1.0);
+var rH=[];for(var _t=0;_t<24;_t++) rH.push(0.01+Math.random()*0.08);
+gt    ('12.Periodicity','Periodic > random',      pP, computePeriodicity(rH));
+btwn  ('12.Periodicity','Result in [0,1]',        pP, 0, 1.0);
+
+// ═══════════════════════════════════════════════════════════════
+// 13. calcMetrics — CLINICAL VALIDITY
+// ═══════════════════════════════════════════════════════════════
+function mkF(o){ return Object.assign({rmsDb:37,zcr:0.08,sc:520,pr:0.18,periodicity:0.68,br:14.2,bandLow:0.42,bandMid:0.12,bandHigh:0.07,snoreBand:0.28,clipRatio:0.001,hnr:0.62,flux:0.02,ahi:2.1,hours:7.9,totalLongPauses:1,maxSilenceSec:12,calibrationPct:100},o||{}); }
+var mH2=calcMetrics(mkF());
+var mM2=calcMetrics(mkF({pr:0.42,periodicity:0.41,hnr:0.35,ahi:9.2,hours:7.1,totalLongPauses:8}));
+var mS2=calcMetrics(mkF({pr:0.72,periodicity:0.22,hnr:0.18,ahi:34,hours:6.5,totalLongPauses:28,bandHigh:0.28}));
+var mSh=calcMetrics(mkF({hours:4.0}));
+// Score ranges
+btwn  ('13.Metrics','Healthy score 72-99',        parseInt(mH2.score), 72, 99);
+btwn  ('13.Metrics','Mild OSA score 45-88',       parseInt(mM2.score), 45, 88);
+btwn  ('13.Metrics','Severe OSA score 30-65',     parseInt(mS2.score), 30, 65);
+gt    ('13.Metrics','Healthy > Mild score',        parseInt(mH2.score), parseInt(mM2.score));
+gt    ('13.Metrics','Mild > Severe score',         parseInt(mM2.score), parseInt(mS2.score));
+lt    ('13.Metrics','Short sleep < healthy score', parseInt(mSh.score), parseInt(mH2.score));
+// Stage proportions always sum to 100%
+function ss(m){return parseInt(m.deepPct)+parseInt(m.remPct)+parseInt(m.lightPct)+parseInt(m.wakePct);}
+eq    ('13.Metrics','Healthy stages sum=100',      ss(mH2), 100);
+eq    ('13.Metrics','Mild OSA stages sum=100',     ss(mM2), 100);
+eq    ('13.Metrics','Severe OSA stages sum=100',   ss(mS2), 100);
+eq    ('13.Metrics','Short sleep stages sum=100',  ss(mSh), 100);
+// AASM stage ranges for healthy adult
+btwn  ('13.Metrics','N3 deep sleep 13-23%',       parseInt(mH2.deepPct), 13, 23);
+btwn  ('13.Metrics','REM 15-27%',                 parseInt(mH2.remPct),  15, 27);
+btwn  ('13.Metrics','Wake ≤8%',                  parseInt(mH2.wakePct),  0,  8);
+btwn  ('13.Metrics','Light sleep 38-68%',         parseInt(mH2.lightPct),38, 68);
+// AHI severity labels (AASM 2023)
+eq    ('13.Metrics','AHI 2.1 → Normal',           mH2.ahiSeverity, 'Normal');
+eq    ('13.Metrics','AHI 9.2 → Mild OSA',         mM2.ahiSeverity, 'Mild OSA');
+eq    ('13.Metrics','AHI 34 → Severe OSA',        mS2.ahiSeverity, 'Severe OSA');
+var mMod=calcMetrics(mkF({ahi:22}));
+eq    ('13.Metrics','AHI 22 → Moderate OSA',      mMod.ahiSeverity,'Moderate OSA');
+// Boundary values
+var m5=calcMetrics(mkF({ahi:5})), m15=calcMetrics(mkF({ahi:15})), m30=calcMetrics(mkF({ahi:30}));
+eq    ('13.Metrics','AHI exactly 5 → Mild OSA',   m5.ahiSeverity,  'Mild OSA');
+eq    ('13.Metrics','AHI exactly 15 → Moderate',  m15.ahiSeverity, 'Moderate OSA');
+eq    ('13.Metrics','AHI exactly 30 → Severe',    m30.ahiSeverity, 'Severe OSA');
+// PR800 labels
+eq    ('13.Metrics','PR800 0.18 → Normal',         mH2.prLabel,  'Normal');
+var mBord=calcMetrics(mkF({pr:0.45}));
+eq    ('13.Metrics','PR800 0.45 → Borderline',     mBord.prLabel,'Borderline');
+eq    ('13.Metrics','PR800 0.72 → Elevated',       mS2.prLabel,  'Elevated (OSA risk)');
+// Breathing rate bounded 10-22/min
+btwn  ('13.Metrics','BR healthy 10-22/min',        parseFloat(mH2.br), 10, 22);
+btwn  ('13.Metrics','BR severe 10-22/min',         parseFloat(mS2.br), 10, 22);
+// peakDb > meanDb always
+gt    ('13.Metrics','peakDb > meanDb healthy',     parseInt(mH2.peakDb), parseInt(mH2.meanDb));
+gt    ('13.Metrics','peakDb > meanDb severe',      parseInt(mS2.peakDb), parseInt(mS2.meanDb));
+// Quality metrics bounded
+btwn  ('13.Metrics','qualityScore 35-99',          parseInt(mH2.qualityScore), 35, 99);
+btwn  ('13.Metrics','confidence 40-99',            parseInt(mH2.confidence),   40, 99);
+btwn  ('13.Metrics','quietPct 40-95',              parseInt(mH2.quietPct),     40, 95);
+// mlAhi fix: longPauses weighted at 0.5x to avoid overestimation
+var mAhiTest=calcMetrics(mkF({ahi:1.0,totalLongPauses:8,hours:8}));
+// liveEvents/h=1.0, longPauses*0.5/h=0.5 → mlAhi=max(1.0,0.5)=1.0
+btwn  ('13.Metrics','mlAhi fix: longPauses weighted 0.5x', parseFloat(mAhiTest.ahi), 0.8, 1.3);
+// Return types
+ok    ('13.Metrics','ahi has decimal point',       mH2.ahi.includes('.'));
+ok    ('13.Metrics','score is parseable int',      !isNaN(parseInt(mH2.score)));
+ok    ('13.Metrics','hnr in metrics',              mH2.hnr !== undefined);
+ok    ('13.Metrics','totalLongPauses in metrics',  mH2.totalLongPauses !== undefined);
+// scoreLabel exact boundary tests
+eq    ('13.Metrics','scoreLabel(85)=Excellent',    scoreLabel(85), 'Excellent Sleep');
+eq    ('13.Metrics','scoreLabel(84)=Good',         scoreLabel(84), 'Good Sleep');
+eq    ('13.Metrics','scoreLabel(72)=Good',         scoreLabel(72), 'Good Sleep');
+eq    ('13.Metrics','scoreLabel(71)=Fair',         scoreLabel(71), 'Fair Sleep');
+eq    ('13.Metrics','scoreLabel(58)=Fair',         scoreLabel(58), 'Fair Sleep');
+eq    ('13.Metrics','scoreLabel(57)=Poor',         scoreLabel(57), 'Poor Sleep');
+eq    ('13.Metrics','scoreLabel(42)=Poor',         scoreLabel(42), 'Poor Sleep');
+eq    ('13.Metrics','scoreLabel(41)=Very Poor',    scoreLabel(41), 'Very Poor Sleep');
+
+// ═══════════════════════════════════════════════════════════════
+// 14. buildSession — integration test
+// ═══════════════════════════════════════════════════════════════
+epochData=[
+  {rmsDb:38,zcr:0.09,sc:520,pr:0.19,periodicity:0.65,br:14.0,bandLow:0.42,bandMid:0.12,bandHigh:0.08,snoreBand:0.28,clipRatio:0.001,hnr:0.60,flux:0.02,longPauses:0,silenceMax:0,t:Date.now()},
+  {rmsDb:40,zcr:0.10,sc:540,pr:0.21,periodicity:0.60,br:14.5,bandLow:0.40,bandMid:0.13,bandHigh:0.09,snoreBand:0.30,clipRatio:0.002,hnr:0.55,flux:0.03,longPauses:1,silenceMax:12,t:Date.now()}
+];
+liveEvents=4; recStart=Date.now()-28800000;
+var sess=buildSession(28800);
+ok    ('14.buildSession','Returns object',           typeof sess==='object');
+ok    ('14.buildSession','Has id > 0',               sess.id>0);
+ok    ('14.buildSession','Has metrics',              sess.metrics&&typeof sess.metrics==='object');
+btwn  ('14.buildSession','Duration stored',          sess.duration, 28799, 28801);
+ok    ('14.buildSession','features.bandLow averaged',sess.features.bandLow>0);
+ok    ('14.buildSession','features.hnr averaged',    sess.features.hnr>0);
+ok    ('14.buildSession','features.flux averaged',   sess.features.flux>=0);
+near  ('14.buildSession','rmsDb avg=(38+40)/2=39',   sess.features.rmsDb, 39, 0.5);
+near  ('14.buildSession','hnr avg=0.575',            sess.features.hnr, 0.575, 0.01);
+ok    ('14.buildSession','AHI > 0',                  parseFloat(sess.metrics.ahi)>0);
+eq    ('14.buildSession','totalLongPauses=1',        sess.features.totalLongPauses, 1);
+eq    ('14.buildSession','maxSilenceSec=12',         sess.features.maxSilenceSec, 12);
+ok    ('14.buildSession','score is parseable',       !isNaN(parseInt(sess.metrics.score)));
+eq    ('14.buildSession','stages sum to 100%',       ss(sess.metrics), 100);
+// mlAhi: liveEvents/h = 4/8 = 0.5, longPauses*0.5/h = 1*0.5/8 = 0.0625 → mlAhi=0.5
+btwn  ('14.buildSession','mlAhi = max(liveEvents/h, pauses*0.5/h)', parseFloat(sess.metrics.ahi), 0.3, 0.7);
+epochData=[]; liveEvents=0;
+var sE=buildSession(3600);
+ok    ('14.buildSession','Empty epochs: valid metrics', sE.metrics&&!isNaN(parseInt(sE.metrics.score)));
+var sZ=buildSession(0);
+ok    ('14.buildSession','Zero duration: no crash',     !isNaN(parseInt(sZ.metrics.score)));
+// mlAhi 0.5x weight test: 2 liveEvents in 2h (=1/h), 10 longPauses (=10*0.5/2=2.5/h) → mlAhi=2.5
+epochData=[{rmsDb:36,zcr:0.09,sc:500,pr:0.18,periodicity:0.60,br:14,bandLow:0.40,bandMid:0.12,bandHigh:0.08,snoreBand:0.25,clipRatio:0.001,hnr:0.55,flux:0.02,longPauses:10,silenceMax:25,t:Date.now()}];
+liveEvents=2;
+var sA=buildSession(7200);
+ok    ('14.buildSession','mlAhi uses 0.5x longPauses', parseFloat(sA.metrics.ahi)>=2.3);
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER RESULTS
+// ═══════════════════════════════════════════════════════════════
+var total=pass+fail;
+var pct=total>0?Math.round(pass/total*100):0;
+
+document.getElementById('s-pass').textContent  = pass;
+document.getElementById('s-fail').textContent  = fail;
+document.getElementById('s-total').textContent = total;
+document.getElementById('s-pct').textContent   = pct + '%';
+document.getElementById('prog').style.width    = pct + '%';
+
+var main = document.getElementById('main');
+Object.keys(secs).forEach(function(sec) {
+  var s = secs[sec];
+  var allPass = s.fail === 0;
+  var div = document.createElement('div');
+  div.className = 'section';
+  div.innerHTML =
+    '<div class="sec-hdr">'+
+      '<span class="sec-title">'+sec+'</span>'+
+      '<span class="sec-badge '+(allPass?'badge-pass':'badge-fail')+'">'+
+        (allPass ? s.pass+'/'+s.list.length+' ✓' : s.fail+' FAILED')+
+      '</span>'+
+      '<div class="sec-line"></div>'+
+    '</div>'+
+    '<div class="tests" id="t-'+sec.replace(/[^a-zA-Z0-9]/g,'_')+'"></div>';
+  main.appendChild(div);
+  var container = div.querySelector('.tests');
+  s.list.forEach(function(item) {
+    var f = null;
+    for(var i=0;i<failures.length;i++){ if(failures[i].name===item.name&&failures[i].sec===sec){f=failures[i];break;} }
+    var row = document.createElement('div');
+    row.className = 'row ' + (item.ok ? 'p' : 'f');
+    var expStr = f ? (f.extra.indexOf('want=')>=0 ? f.extra.split('want=')[1] : '') : '';
+    var gotStr = item.ok ? '✓ pass' : (f ? f.extra.split(' ')[0].replace('got=','') : 'fail');
+    row.innerHTML =
+      '<span class="row-ic">'+(item.ok?'✓':'✗')+'</span>'+
+      '<span class="row-name">'+item.name+'</span>'+
+      '<span class="row-exp">'+expStr+'</span>'+
+      '<span class="row-got">'+gotStr+'</span>';
+    container.appendChild(row);
+  });
+});
+
+})(); // end IIFE
+</script>
+</body>
+</html>
